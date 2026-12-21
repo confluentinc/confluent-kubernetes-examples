@@ -163,10 +163,14 @@ ldap.java.naming.provider.url=ldaps://ldap.confluent.svc.cluster.local:636 ldaps
 
 ## Log in through LDAP
 
-Log in to MDS. MDS checks the password with an LDAP bind:
+Log in to MDS. MDS checks the password with an LDAP bind. The `cp-server`
+image doesn't include `curl`, so start a helper pod for the HTTP calls:
 
 ```bash
-kubectl exec kafka-0 -c kafka --namespace confluent -- \
+kubectl run curl --image=curlimages/curl --namespace confluent --command -- sleep infinity
+kubectl wait --for=condition=Ready pod/curl --namespace confluent
+
+kubectl exec curl --namespace confluent -- \
   curl -s -o /dev/null -w "%{http_code}\n" -u kafka:kafka-secret \
   http://kafka.confluent.svc.cluster.local:8090/security/1.0/authenticate
 ```
@@ -202,9 +206,10 @@ kubectl scale statefulset ldap --replicas=0 --namespace confluent
 Run the MDS and Kafka client logins from the previous section again. Both
 succeed, now served by the LDAP server in the `operator` namespace.
 
-The first login after you stop the server can take about 30 seconds, or
-return HTTP `500` from MDS, while the broker gives up on its open connection
-to the stopped server. Run it again.
+Right after you stop the server, a login can take about 30 seconds, or
+return HTTP `500` from MDS, while a broker gives up on its open connection
+to the stopped server. Each broker does this once, so with several brokers
+you might see it more than once. Run the login again until it succeeds.
 
 To see the second LDAP server handle the logins, check its log for binds:
 
@@ -244,10 +249,21 @@ If FIPS is enabled and you configure multiple LDAP URLs, also set
 ## Tear down
 
 ```bash
+kubectl delete pod curl --namespace confluent
 kubectl delete -f $TUTORIAL_HOME/confluent-platform.yaml
 kubectl delete secret credential mds-token mds-client ldaps-tls --namespace confluent
 helm delete test-ldap --namespace confluent
 helm delete test-ldap --namespace operator
 helm delete operator --namespace confluent
+kubectl delete pvc ldap-data-ldap-0 ldap-config-ldap-0 --namespace confluent
+kubectl delete pvc ldap-data-ldap-0 ldap-config-ldap-0 --namespace operator
 rm /tmp/ldap-ca.pem
+```
+
+`helm delete` doesn't remove the LDAP servers' volumes, so the `kubectl delete pvc`
+commands remove them. If you created the `operator` namespace only for this
+tutorial, delete it too:
+
+```bash
+kubectl delete namespace operator
 ```
