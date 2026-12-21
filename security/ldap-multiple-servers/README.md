@@ -17,6 +17,8 @@ spec:
 ```
 
 - The URLs are tried in order.
+- All URLs must use the same scheme, either `ldaps://` or `ldap://`. Mixed
+  lists are not supported.
 - Multiple LDAP URLs require Confluent Platform 7.7 or later.
 - CFK copies the list into `ldap.java.naming.provider.url` unchanged.
 - The same format works for `spec.identityProvider.ldap.address` in the Kafka
