@@ -207,9 +207,13 @@ Run the MDS and Kafka client logins from the previous section again. Both
 succeed, now served by the LDAP server in the `operator` namespace.
 
 Right after you stop the server, a login can take about 30 seconds, or
-return HTTP `500` from MDS, while a broker gives up on its open connection
-to the stopped server. Each broker does this once, so with several brokers
-you might see it more than once. Run the login again until it succeeds.
+return HTTP `500` from MDS. The broker's open connections to the stopped
+server fail at once, so it opens new ones, which try the first URL first. For
+a short time after the server stops, its hostname still resolves because of
+DNS caching, so a new connection waits for the LDAP connect timeout
+(`ldap.com.sun.jndi.ldap.connect.timeout`, 30 seconds by default) before it
+tries the second URL. You might see this more than once, especially with
+several brokers. Run the login again until it succeeds.
 
 To see the second LDAP server handle the logins, check its log for binds:
 
@@ -219,12 +223,22 @@ kubectl logs ldap-0 --namespace operator --since=5m | grep BIND
 
 ### Failover timing
 
-In this scenario, the stopped server's hostname no longer resolves, so new
+In this scenario, once the stopped server's hostname no longer resolves, new
 connections skip it at once. If an LDAP server is down but its hostname still
-resolves, each new LDAP connection waits for the connect timeout before Confluent
-Platform tries the next URL. The Confluent Platform default is 30 seconds for
-both the connect and read timeouts. To change them, set the following in
-`configOverrides`, in milliseconds:
+resolves, every new LDAP connection waits for the connect timeout before
+Confluent Platform tries the next URL:
+
+- Each login opens a new connection for its LDAP bind, so every login waits,
+  not only the first one after the outage.
+- The waits add up. With two such servers ahead of a working one and the
+  default 30-second connect timeout, each new connection waits about 60
+  seconds. MDS returns HTTP `500` after 30 seconds, and Kafka clients time out
+  at their `request.timeout.ms` (30 seconds by default), so logins fail even
+  though a working server is in the list.
+
+To shorten the wait, lower the connect timeout. The read timeout applies when a
+server accepts the connection but doesn't answer. Both default to 30 seconds.
+Set them in `configOverrides`, in milliseconds:
 
 ```yaml
 spec:
@@ -239,6 +253,12 @@ spec:
 ```bash
 kubectl scale statefulset ldap --replicas=1 --namespace confluent
 ```
+
+New logins go back to the first server: each login's bind opens a new
+connection and tries the URLs in order. Connections that the broker opened to
+the second server during the outage stay open and keep serving user and group
+searches. So after the first server is back, you see binds in its log and
+searches in the second server's log.
 
 ## FIPS
 
