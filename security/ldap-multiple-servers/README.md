@@ -236,8 +236,18 @@ Confluent Platform tries the next URL:
   at their `request.timeout.ms` (30 seconds by default), so logins fail even
   though a working server is in the list.
 
-To shorten the wait, lower the connect timeout. The read timeout applies when a
-server accepts the connection but doesn't answer. Both default to 30 seconds.
+Two timeouts control how long Confluent Platform waits for an LDAP server. Both
+default to 30 seconds:
+
+- `ldap.com.sun.jndi.ldap.connect.timeout`: the longest time to open a
+  connection to an LDAP server. This is the wait described above. Lower it to
+  fail over faster when a server can't be reached.
+- `ldap.com.sun.jndi.ldap.read.timeout`: the longest time to wait for a
+  response after the connection is open. It applies when a server accepts the
+  connection but doesn't answer. Don't set it lower than your slowest LDAP
+  search takes. If the broker log shows `LDAP response read timed out`, raise
+  it.
+
 Set them in `configOverrides`, in milliseconds:
 
 ```yaml
