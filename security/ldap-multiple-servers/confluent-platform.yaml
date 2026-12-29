@@ -1,0 +1,75 @@
+---
+apiVersion: platform.confluent.io/v1beta1
+kind: KRaftController
+metadata:
+  name: kraftcontroller
+  namespace: confluent
+spec:
+  replicas: 3
+  dataVolumeCapacity: 10Gi
+  image:
+    application: confluentinc/cp-server:8.4.0
+    init: confluentinc/confluent-init-container:3.4.1
+---
+apiVersion: platform.confluent.io/v1beta1
+kind: Kafka
+metadata:
+  name: kafka
+  namespace: confluent
+spec:
+  replicas: 3
+  dataVolumeCapacity: 10Gi
+  image:
+    application: confluentinc/cp-server:8.4.0
+    init: confluentinc/confluent-init-container:3.4.1
+  metricReporter:
+    enabled: false
+  listeners:
+    internal:
+      authentication:
+        # SASL/PLAIN with LDAP: client credentials are checked against the
+        # LDAP servers configured in spec.services.mds.provider.ldap.
+        type: ldap
+        jaasConfig:
+          secretRef: credential
+  authorization:
+    type: rbac
+    superUsers:
+      - User:kafka
+  services:
+    mds:
+      tokenKeyPair:
+        secretRef: mds-token
+      provider:
+        ldap:
+          # Multiple LDAP servers for failover: a space-separated list of LDAP URLs.
+          # The URLs are tried in order. Requires Confluent Platform 7.7 or later.
+          address: ldaps://ldap.confluent.svc.cluster.local:636 ldaps://ldap.operator.svc.cluster.local:636
+          authentication:
+            type: simple
+            simple:
+              secretRef: credential
+          tls:
+            enabled: true
+            secretRef: ldaps-tls
+          configurations:
+            groupNameAttribute: cn
+            groupObjectClass: group
+            groupMemberAttribute: member
+            groupMemberAttributePattern: CN=(.*),DC=test,DC=com
+            groupSearchBase: dc=test,dc=com
+            groupSearchScope: 1
+            userNameAttribute: cn
+            userMemberOfAttributePattern: CN=(.*),DC=test,DC=com
+            userObjectClass: organizationalRole
+            userSearchBase: dc=test,dc=com
+            userSearchScope: 1
+  dependencies:
+    kRaftController:
+      clusterRef:
+        name: kraftcontroller
+    kafkaRest:
+      authentication:
+        type: bearer
+        bearer:
+          secretRef: mds-client
